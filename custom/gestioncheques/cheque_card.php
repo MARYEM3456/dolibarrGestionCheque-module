@@ -107,17 +107,6 @@ $lineid   = GETPOSTINT('lineid');
 //$socid = GETPOSTINT('socid');
 
 $action = GETPOST('action', 'aZ09');
-if ($action == 'confirm_changestatus' && $permissiontoadd) {
-	$newstatus = GETPOSTINT('newstatus');
-	$result = $object->changeStatus($user, $newstatus);
-	if ($result > 0) {
-		setEventMessages("Statut mis a jour avec succes", null, 'mesgs');
-	} else {
-		setEventMessages($object->error, null, 'errors');
-	}
-	header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
-	exit;
-}
 
 
 $confirm = GETPOST('confirm', 'alpha');
@@ -484,8 +473,6 @@ if ($object->id > 0 && (empty($action) || ($action != 'edit' && $action != 'crea
 	print dol_get_fiche_end();
 
 
-
-
 	/*
 	 * Lines
 	 */
@@ -539,45 +526,7 @@ if ($object->id > 0 && (empty($action) || ($action != 'edit' && $action != 'crea
 		print "</form>\n";
 	}
 
-if ($object->id > 0 && $action != 'edit' && $action != 'create') {
-	print '<div class="tabsAction">'."\n";
 
-	if ($permissiontoadd) {
-		$currentStatus = (int) $object->status;
-		$type = (int) $object->type;
-
-		// Cheque RECU
-		if ($type == 0) {
-			if ($currentStatus == Cheque::STATUS_DRAFT) {
-				print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=confirm_changestatus&newstatus='.Cheque::STATUS_PORTEFEUILLE.'">Mettre en portefeuille</a>';
-			}
-			if ($currentStatus == Cheque::STATUS_PORTEFEUILLE) {
-				print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=confirm_changestatus&newstatus='.Cheque::STATUS_REMIS_ENCAISSEMENT.'">Remettre a l\'encaissement</a>';
-			}
-			if ($currentStatus == Cheque::STATUS_REMIS_ENCAISSEMENT) {
-				print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=confirm_changestatus&newstatus='.Cheque::STATUS_ENCAISSE.'">Encaisser</a>';
-				print '<a class="butActionDelete" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=confirm_changestatus&newstatus='.Cheque::STATUS_REJETE.'">Rejeter</a>';
-			}
-			if ($currentStatus == Cheque::STATUS_REJETE) {
-				print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=confirm_changestatus&newstatus='.Cheque::STATUS_RELANCE.'">Relancer</a>';
-				print '<a class="butActionDelete" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=confirm_changestatus&newstatus='.Cheque::STATUS_IMPAYE.'">Marquer impaye</a>';
-			}
-		}
-
-		// Cheque EMIS
-		if ($type == 1) {
-			if ($currentStatus == Cheque::STATUS_DRAFT) {
-				print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=confirm_changestatus&newstatus='.Cheque::STATUS_EMIS.'">Emettre</a>';
-			}
-			if ($currentStatus == Cheque::STATUS_EMIS) {
-				print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=confirm_changestatus&newstatus='.Cheque::STATUS_DEBITE.'">Debiter</a>';
-				print '<a class="butActionDelete" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=confirm_changestatus&newstatus='.Cheque::STATUS_REJETE_ANNULE.'">Rejeter / Annuler</a>';
-			}
-		}
-	}
-
-	print '</div>'."\n";
-}
 	// Buttons for actions
 
 	if ($action != 'presend' && $action != 'editline') {
