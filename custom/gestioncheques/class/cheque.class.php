@@ -33,6 +33,21 @@ require_once DOL_DOCUMENT_ROOT.'/core/class/commonobject.class.php';
  */
 class Cheque extends CommonObject
 {
+	// Statuts communs
+const STATUS_DRAFT = 0;
+
+// Cycle de vie : chÃ¨que REÃ‡U (type = 0)
+const STATUS_PORTEFEUILLE = 1;
+const STATUS_REMIS_ENCAISSEMENT = 2;
+const STATUS_ENCAISSE = 3;
+const STATUS_REJETE = 4;
+const STATUS_RELANCE = 5;
+const STATUS_IMPAYE = 6;
+
+// Cycle de vie : chÃ¨que Ã‰MIS (type = 1)
+const STATUS_EMIS = 10;
+const STATUS_DEBITE = 11;
+const STATUS_REJETE_ANNULE = 12;
 	/**
 	 * @var string 		ID of module.
 	 */
@@ -259,11 +274,87 @@ class Cheque extends CommonObject
 	 * @param	int<0,1> 	$notrigger	0=launch triggers after, 1=disable triggers
 	 * @return	int<-1,max>				Return integer <0 if KO, Id of created object if OK
 	 */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/**
+ * Change le statut du cheque en verifiant que la transition est autorisee
+ *
+ * @param User $user Utilisateur qui fait l'action
+ * @param int $newStatus Nouveau statut demande
+ * @return int 1 si OK, -1 si transition interdite ou erreur
+ */
+public function changeStatus(User $user, $newStatus)
+{
+	// Definition des transitions autorisees : statut_actuel => [statuts_suivants_possibles]
+	$allowedTransitions = array(
+		// Cheques recus (type=0)
+		self::STATUS_DRAFT => array(self::STATUS_PORTEFEUILLE),
+		self::STATUS_PORTEFEUILLE => array(self::STATUS_REMIS_ENCAISSEMENT),
+		self::STATUS_REMIS_ENCAISSEMENT => array(self::STATUS_ENCAISSE, self::STATUS_REJETE),
+		self::STATUS_REJETE => array(self::STATUS_RELANCE, self::STATUS_IMPAYE),
+		// Cheques emis (type=1) -- Brouillon (0) est commun aux deux types
+		self::STATUS_EMIS => array(self::STATUS_DEBITE, self::STATUS_REJETE_ANNULE),
+	);
+
+	$currentStatus = (int) $this->status;
+
+	// Cas particulier : depuis Brouillon, la transition suivante depend du type
+	if ($currentStatus == self::STATUS_DRAFT) {
+		if ($this->type == 0 && $newStatus != self::STATUS_PORTEFEUILLE) {
+			$this->error = "Transition non autorisee depuis Brouillon pour un cheque recu";
+			return -1;
+		}
+		if ($this->type == 1 && $newStatus != self::STATUS_EMIS) {
+			$this->error = "Transition non autorisee depuis Brouillon pour un cheque emis";
+			return -1;
+		}
+	} elseif (!isset($allowedTransitions[$currentStatus]) || !in_array($newStatus, $allowedTransitions[$currentStatus])) {
+		$this->error = "Transition de statut ".$currentStatus." vers ".$newStatus." non autorisee";
+		return -1;
+	}
+
+	$sql = "UPDATE ".MAIN_DB_PREFIX."gestioncheques_cheque SET";
+	$sql .= " status = ".(int) $newStatus;
+	$sql .= ", fk_user_modif = ".(int) $user->id;
+	$sql .= " WHERE rowid = ".(int) $this->id;
+
+	$res = $this->db->query($sql);
+
+	if ($res) {
+		$this->status = $newStatus;
+		return 1;
+	} else {
+		$this->error = $this->db->lasterror();
+		return -1;
+	}
+}
+
+
+
+
+
+
+
+
+
+
 	public function create(User $user, $notrigger = 0)
 {
     global $conf, $langs;
 
-    // Génération automatique de la référence
+    // Gï¿½nï¿½ration automatique de la rï¿½fï¿½rence
     if (empty($this->ref)) {
 
         require_once DOL_DOCUMENT_ROOT.'/custom/gestioncheques/core/modules/gestioncheques/mod_cheque_standard.php';
@@ -273,12 +364,12 @@ class Cheque extends CommonObject
         $this->ref = $mod->getNextValue(null, $this);
 
         if (empty($this->ref)) {
-            $this->error = 'Impossible de générer la référence du chèque.';
+            $this->error = 'Impossible de gï¿½nï¿½rer la rï¿½fï¿½rence du chï¿½que.';
             return -1;
         }
     }
 
-    // Création en base
+    // Crï¿½ation en base
     $result = $this->createCommon($user, $notrigger);
 
     if ($result <= 0) {
@@ -286,7 +377,8 @@ class Cheque extends CommonObject
     }
 
     return $result;
-}
+} 
+
 	/**
 	 * Clone an object into another one
 	 *

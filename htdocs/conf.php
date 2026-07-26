@@ -1,0 +1,13 @@
+<?php
+$dolibarr_main_document_root='/var/www/html/dolibarr/htdocs';
+$dolibarr_main_url_root='http://localhost:8080';
+$dolibarr_main_data_root='/var/dolibarr/documents';
+$dolibarr_main_db_host='localhost';
+$dolibarr_main_db_port='3306';
+$dolibarr_main_db_name='dolibarr';
+$dolibarr_main_db_user='dolibarruser';
+$dolibarr_main_db_pass='MonPasse#1234';
+$dolibarr_main_db_type='mysqli';
+$dolibarr_main_db_character_set='utf8';
+$dolibarr_main_db_collation='utf8_unicode_ci';
+?>

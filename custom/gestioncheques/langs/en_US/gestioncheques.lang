@@ -1,0 +1,42 @@
+# Translation file
+
+#
+# Generic
+#
+
+# Module label 'ModuleGestionChequesName'
+ModuleGestionChequesName = GestionCheques
+# Module description 'ModuleGestionChequesDesc'
+ModuleGestionChequesDesc = GestionCheques description
+
+#
+# Admin page
+#
+GestionChequesSetup = GestionCheques setup
+Settings = Settings
+GestionChequesSetupPage = GestionCheques setup page
+NewSection=New section
+GESTIONCHEQUES_MYPARAM1 = My param 1
+GESTIONCHEQUES_MYPARAM1Tooltip = My param 1 tooltip
+GESTIONCHEQUES_MYPARAM2=My param 2
+GESTIONCHEQUES_MYPARAM2Tooltip=My param 2 tooltip
+
+
+#
+# About page
+#
+About = About
+GestionChequesAbout = About GestionCheques
+GestionChequesAboutPage = GestionCheques about page
+
+#
+# Sample page
+#
+GestionChequesArea = Home GestionCheques
+MyPageName = My page name
+
+#
+# Sample widget
+#
+MyWidget = My widget
+MyWidgetDescription = My widget description
