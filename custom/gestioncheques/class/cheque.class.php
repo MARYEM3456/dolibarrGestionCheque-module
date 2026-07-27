@@ -33,6 +33,21 @@ require_once DOL_DOCUMENT_ROOT.'/core/class/commonobject.class.php';
  */
 class Cheque extends CommonObject
 {
+// Statuts communs
+	const STATUS_DRAFT = 0;
+
+	// Cycle de vie : cheque RECU (type = 0)
+	const STATUS_PORTEFEUILLE = 1;
+	const STATUS_REMIS_ENCAISSEMENT = 2;
+	const STATUS_ENCAISSE = 3;
+	const STATUS_REJETE = 4;
+	const STATUS_RELANCE = 5;
+	const STATUS_IMPAYE = 6;
+
+	// Cycle de vie : cheque EMIS (type = 1)
+	const STATUS_EMIS = 10;
+	const STATUS_DEBITE = 11;
+	const STATUS_REJETE_ANNULE = 12;
 	/**
 	 * @var string 		ID of module.
 	 */
@@ -76,7 +91,7 @@ class Cheque extends CommonObject
 	public $ismultientitymanaged = 0;
 
 
-	const STATUS_DRAFT = 0;
+	
 	const STATUS_VALIDATED = 1;
 	const STATUS_CANCELED = 9;
 
@@ -252,6 +267,95 @@ class Cheque extends CommonObject
 		}
 	}
 
+/**
+	 * Verifie les regles metier avant un changement de statut
+	 *
+	 * @param int $newStatus Nouveau statut demande
+	 * @return bool true si OK, false si une regle bloque
+	 */
+	protected function checkBusinessRules($newStatus)
+	{
+		if ((float) $this->montant <= 0) {
+			$this->error = "Le montant du cheque doit etre superieur a 0";
+			return false;
+		}
+
+		if ($newStatus == self::STATUS_REMIS_ENCAISSEMENT || $newStatus == self::STATUS_EMIS) {
+			if (empty($this->numero_cheque)) {
+				$this->error = "Le numero de cheque est obligatoire pour cette action";
+				return false;
+			}
+			if (empty($this->fk_account) || (int) $this->fk_account <= 0) {
+				$this->error = "Le compte bancaire est obligatoire pour cette action";
+				return false;
+			}
+		}
+
+		if ($newStatus == self::STATUS_ENCAISSE || $newStatus == self::STATUS_DEBITE) {
+			if (!empty($this->date_echeance) && $this->date_echeance > dol_now()) {
+				$this->error = "Impossible d'encaisser/debiter avant la date d'echeance (".dol_print_date($this->date_echeance, 'day').")";
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Change le statut du cheque
+	 *
+	 * @param User $user Utilisateur qui fait l'action
+	 * @param int $newStatus Nouveau statut demande
+	 * @return int 1 si OK, -1 si erreur
+	 */
+	public function changeStatus(User $user, $newStatus)
+	{
+		$allowedTransitions = array(
+			self::STATUS_PORTEFEUILLE => array(self::STATUS_REMIS_ENCAISSEMENT),
+			self::STATUS_REMIS_ENCAISSEMENT => array(self::STATUS_ENCAISSE, self::STATUS_REJETE),
+			self::STATUS_REJETE => array(self::STATUS_RELANCE, self::STATUS_IMPAYE),
+			self::STATUS_EMIS => array(self::STATUS_DEBITE, self::STATUS_REJETE_ANNULE),
+		);
+
+		$currentStatus = (int) $this->status;
+		$newStatus = (int) $newStatus;
+
+		if ($currentStatus == self::STATUS_DRAFT) {
+			if ((int) $this->type == 0 && $newStatus != self::STATUS_PORTEFEUILLE) {
+				$this->error = "Transition non autorisee depuis Brouillon pour un cheque recu";
+				return -1;
+			}
+			if ((int) $this->type == 1 && $newStatus != self::STATUS_EMIS) {
+				$this->error = "Transition non autorisee depuis Brouillon pour un cheque emis";
+				return -1;
+			}
+		} elseif (!isset($allowedTransitions[$currentStatus]) || !in_array($newStatus, $allowedTransitions[$currentStatus])) {
+			$this->error = "Transition de statut ".$currentStatus." vers ".$newStatus." non autorisee";
+			return -1;
+		}
+
+		if (!$this->checkBusinessRules($newStatus)) {
+			return -1;
+		}
+
+		$sql = "UPDATE ".MAIN_DB_PREFIX."gestioncheques_cheque SET";
+		$sql .= " status = ".$newStatus;
+		$sql .= ", fk_user_modif = ".(int) $user->id;
+		$sql .= " WHERE rowid = ".(int) $this->id;
+
+		$res = $this->db->query($sql);
+
+		if ($res) {
+			$this->status = $newStatus;
+			return 1;
+		} else {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+	}
+
+
+
 	/**
 	 * Create object into database
 	 *
@@ -259,6 +363,7 @@ class Cheque extends CommonObject
 	 * @param	int<0,1> 	$notrigger	0=launch triggers after, 1=disable triggers
 	 * @return	int<-1,max>				Return integer <0 if KO, Id of created object if OK
 	 */
+
 	public function create(User $user, $notrigger = 0)
 {
     global $conf, $langs;

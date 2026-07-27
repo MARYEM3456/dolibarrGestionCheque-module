@@ -206,7 +206,83 @@ if (empty($reshook)) {
 	$triggermodname = $object->TRIGGER_PREFIX.'_MODIFY'; // Name of trigger action code to execute when we modify record. Used in actions_addupdatedelete.inc.php
 
 	// Actions cancel, add, update, update_extras, confirm_validate, confirm_delete, confirm_deleteline, confirm_clone, confirm_close, confirm_setdraft, confirm_reopen
+	// Etape 1 : demande de confirmation
+	if ($action == 'changestatus' && $permissiontoadd) {
+		$newstatus = GETPOSTINT('newstatus');
+
+		$labelStatus = array(
+			Cheque::STATUS_PORTEFEUILLE => "Mettre en portefeuille",
+			Cheque::STATUS_REMIS_ENCAISSEMENT => "Remettre a l'encaissement",
+			Cheque::STATUS_ENCAISSE => "Encaisser",
+			Cheque::STATUS_REJETE => "Rejeter",
+			Cheque::STATUS_RELANCE => "Relancer",
+			Cheque::STATUS_IMPAYE => "Marquer impaye",
+			Cheque::STATUS_EMIS => "Emettre",
+			Cheque::STATUS_DEBITE => "Debiter",
+			Cheque::STATUS_REJETE_ANNULE => "Rejeter / Annuler",
+		);
+		$actionLabel = isset($labelStatus[$newstatus]) ? $labelStatus[$newstatus] : "cette action";
+
+		$askConfirmStatus = true;
+		$askConfirmNewStatus = $newstatus;
+		$askConfirmLabel = $actionLabel;
+	}
+
+	// Etape 2 : execution reelle, apres confirmation
+	if ($action == 'confirm_changestatus' && GETPOST('confirm', 'alpha') == 'yes' && $permissiontoadd) {
+		$newstatus = GETPOSTINT('newstatus');
+		$oldRef = $object->ref;
+		$result = $object->changeStatus($user, $newstatus);
+
+		if ($result > 0) {
+			$newLabel = isset($object->fields['status']['arrayofkeyval'][$newstatus]) ? $object->fields['status']['arrayofkeyval'][$newstatus] : $newstatus;
+			setEventMessages("Le cheque ".$oldRef." est passe au statut : ".$newLabel, null, 'mesgs');
+		} else {
+			setEventMessages("Action impossible sur le cheque ".$oldRef." : ".$object->error, null, 'errors');
+		}
+		header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
+		exit;
+	}
+// Etape 1 : demande de confirmation
+	if ($action == 'changestatus' && $permissiontoadd) {
+		$newstatus = GETPOSTINT('newstatus');
+
+		$labelStatus = array(
+			Cheque::STATUS_PORTEFEUILLE => "Mettre en portefeuille",
+			Cheque::STATUS_REMIS_ENCAISSEMENT => "Remettre a l'encaissement",
+			Cheque::STATUS_ENCAISSE => "Encaisser",
+			Cheque::STATUS_REJETE => "Rejeter",
+			Cheque::STATUS_RELANCE => "Relancer",
+			Cheque::STATUS_IMPAYE => "Marquer impaye",
+			Cheque::STATUS_EMIS => "Emettre",
+			Cheque::STATUS_DEBITE => "Debiter",
+			Cheque::STATUS_REJETE_ANNULE => "Rejeter / Annuler",
+		);
+		$actionLabel = isset($labelStatus[$newstatus]) ? $labelStatus[$newstatus] : "cette action";
+
+		$askConfirmStatus = true;
+		$askConfirmNewStatus = $newstatus;
+		$askConfirmLabel = $actionLabel;
+	}
+
+	// Etape 2 : execution reelle, apres confirmation
+	if ($action == 'confirm_changestatus' && GETPOST('confirm', 'alpha') == 'yes' && $permissiontoadd) {
+		$newstatus = GETPOSTINT('newstatus');
+		$oldRef = $object->ref;
+		$result = $object->changeStatus($user, $newstatus);
+
+		if ($result > 0) {
+			$newLabel = isset($object->fields['status']['arrayofkeyval'][$newstatus]) ? $object->fields['status']['arrayofkeyval'][$newstatus] : $newstatus;
+			setEventMessages("Le cheque ".$oldRef." est passe au statut : ".$newLabel, null, 'mesgs');
+		} else {
+			setEventMessages("Action impossible sur le cheque ".$oldRef." : ".$object->error, null, 'errors');
+		}
+		header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
+		exit;
+	}
+
 	include DOL_DOCUMENT_ROOT.'/core/actions_addupdatedelete.inc.php';
+
 
 	// Actions when linking object each other
 	include DOL_DOCUMENT_ROOT.'/core/actions_dellink.inc.php';
@@ -372,6 +448,21 @@ if ($object->id > 0 && (empty($action) || ($action != 'edit' && $action != 'crea
 		$formconfirm = $form->formconfirm($_SERVER["PHP_SELF"].'?id='.$object->id, $langs->trans('ToClone'), $langs->trans('ConfirmCloneAsk', $object->ref), 'confirm_clone', $formquestion, 'yes', 1);
 	}
 
+// Confirmation de changement de statut du cheque
+	if (!empty($askConfirmStatus)) {
+		$formquestion = array();
+		$formconfirm = $form->formconfirm(
+			$_SERVER["PHP_SELF"]."?id=".$object->id,
+			"Confirmation",
+			"Etes-vous sur de vouloir : <b>".$askConfirmLabel."</b> pour le cheque <b>".$object->ref."</b> ?",
+			"confirm_changestatus",
+			$formquestion,
+			'yes',
+			1,
+			200,
+			array('newstatus' => $askConfirmNewStatus)
+		);
+	}
 	// Confirmation of action xxxx (You can use it for xxx = 'close', xxx = 'reopen', ...)
 	// if ($action == 'xxx') {
 	// 	$text = $langs->trans('ConfirmActionXxx', $object->ref);
@@ -531,6 +622,37 @@ if ($object->id > 0 && (empty($action) || ($action != 'edit' && $action != 'crea
 
 	if ($action != 'presend' && $action != 'editline') {
 		print '<div class="tabsAction">'."\n";
+if ($permissiontoadd) {
+			$currentStatus = (int) $object->status;
+			$type = (int) $object->type;
+
+			if ($type == 0) {
+				if ($currentStatus == Cheque::STATUS_DRAFT) {
+					print dolGetButtonAction('', 'Mettre en portefeuille', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_PORTEFEUILLE.'&token='.newToken(), '', $permissiontoadd);
+				}
+				if ($currentStatus == Cheque::STATUS_PORTEFEUILLE) {
+					print dolGetButtonAction('', "Remettre a l'encaissement", 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REMIS_ENCAISSEMENT.'&token='.newToken(), '', $permissiontoadd);
+				}
+				if ($currentStatus == Cheque::STATUS_REMIS_ENCAISSEMENT) {
+					print dolGetButtonAction('', 'Encaisser', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_ENCAISSE.'&token='.newToken(), '', $permissiontoadd);
+					print dolGetButtonAction('', 'Rejeter', 'delete', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REJETE.'&token='.newToken(), '', $permissiontoadd);
+				}
+				if ($currentStatus == Cheque::STATUS_REJETE) {
+					print dolGetButtonAction('', 'Relancer', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_RELANCE.'&token='.newToken(), '', $permissiontoadd);
+					print dolGetButtonAction('', 'Marquer impaye', 'delete', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_IMPAYE.'&token='.newToken(), '', $permissiontoadd);
+				}
+			}
+
+			if ($type == 1) {
+				if ($currentStatus == Cheque::STATUS_DRAFT) {
+					print dolGetButtonAction('', 'Emettre', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_EMIS.'&token='.newToken(), '', $permissiontoadd);
+				}
+				if ($currentStatus == Cheque::STATUS_EMIS) {
+					print dolGetButtonAction('', 'Debiter', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_DEBITE.'&token='.newToken(), '', $permissiontoadd);
+					print dolGetButtonAction('', 'Rejeter / Annuler', 'delete', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REJETE_ANNULE.'&token='.newToken(), '', $permissiontoadd);
+				}
+			}
+		}
 		$parameters = array();
 		$reshook = $hookmanager->executeHooks('addMoreActionsButtons', $parameters, $object, $action); // Note that $action and $object may have been modified by hook
 		if ($reshook < 0) {
