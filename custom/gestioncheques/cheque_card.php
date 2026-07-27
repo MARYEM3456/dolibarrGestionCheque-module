@@ -243,43 +243,6 @@ if (empty($reshook)) {
 		header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
 		exit;
 	}
-// Etape 1 : demande de confirmation
-	if ($action == 'changestatus' && $permissiontoadd) {
-		$newstatus = GETPOSTINT('newstatus');
-
-		$labelStatus = array(
-			Cheque::STATUS_PORTEFEUILLE => "Mettre en portefeuille",
-			Cheque::STATUS_REMIS_ENCAISSEMENT => "Remettre a l'encaissement",
-			Cheque::STATUS_ENCAISSE => "Encaisser",
-			Cheque::STATUS_REJETE => "Rejeter",
-			Cheque::STATUS_RELANCE => "Relancer",
-			Cheque::STATUS_IMPAYE => "Marquer impaye",
-			Cheque::STATUS_EMIS => "Emettre",
-			Cheque::STATUS_DEBITE => "Debiter",
-			Cheque::STATUS_REJETE_ANNULE => "Rejeter / Annuler",
-		);
-		$actionLabel = isset($labelStatus[$newstatus]) ? $labelStatus[$newstatus] : "cette action";
-
-		$askConfirmStatus = true;
-		$askConfirmNewStatus = $newstatus;
-		$askConfirmLabel = $actionLabel;
-	}
-
-	// Etape 2 : execution reelle, apres confirmation
-	if ($action == 'confirm_changestatus' && GETPOST('confirm', 'alpha') == 'yes' && $permissiontoadd) {
-		$newstatus = GETPOSTINT('newstatus');
-		$oldRef = $object->ref;
-		$result = $object->changeStatus($user, $newstatus);
-
-		if ($result > 0) {
-			$newLabel = isset($object->fields['status']['arrayofkeyval'][$newstatus]) ? $object->fields['status']['arrayofkeyval'][$newstatus] : $newstatus;
-			setEventMessages("Le cheque ".$oldRef." est passe au statut : ".$newLabel, null, 'mesgs');
-		} else {
-			setEventMessages("Action impossible sur le cheque ".$oldRef." : ".$object->error, null, 'errors');
-		}
-		header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
-		exit;
-	}
 
 	include DOL_DOCUMENT_ROOT.'/core/actions_addupdatedelete.inc.php';
 
@@ -450,7 +413,9 @@ if ($object->id > 0 && (empty($action) || ($action != 'edit' && $action != 'crea
 
 // Confirmation de changement de statut du cheque
 	if (!empty($askConfirmStatus)) {
-		$formquestion = array();
+		$formquestion = array(
+			array('type' => 'hidden', 'name' => 'newstatus', 'value' => $askConfirmNewStatus),
+		);
 		$formconfirm = $form->formconfirm(
 			$_SERVER["PHP_SELF"]."?id=".$object->id,
 			"Confirmation",
@@ -459,8 +424,7 @@ if ($object->id > 0 && (empty($action) || ($action != 'edit' && $action != 'crea
 			$formquestion,
 			'yes',
 			1,
-			200,
-			array('newstatus' => $askConfirmNewStatus)
+			200
 		);
 	}
 	// Confirmation of action xxxx (You can use it for xxx = 'close', xxx = 'reopen', ...)
