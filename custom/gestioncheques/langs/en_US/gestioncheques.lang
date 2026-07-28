@@ -40,3 +40,17 @@ MyPageName = My page name
 #
 MyWidget = My widget
 MyWidgetDescription = My widget description
+
+#
+# Cheque status labels
+#
+ChequeStatusDraft = Draft
+ChequeStatusPortefeuille = In portfolio
+ChequeStatusRemisEncaissement = Submitted for cashing
+ChequeStatusEncaisse = Cashed
+ChequeStatusRejete = Rejected
+ChequeStatusRelance = Reminded
+ChequeStatusImpaye = Unpaid
+ChequeStatusEmis = Issued
+ChequeStatusDebite = Debited
+ChequeStatusRejeteAnnule = Rejected/Cancelled

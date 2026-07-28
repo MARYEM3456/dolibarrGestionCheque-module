@@ -616,6 +616,11 @@ if ($permissiontoadd) {
 					print dolGetButtonAction('', 'Rejeter / Annuler', 'delete', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REJETE_ANNULE.'&token='.newToken(), '', $permissiontoadd);
 				}
 			}
+
+			// Mettre par defaut : remet le cheque au statut Brouillon quel que soit son statut actuel
+			if ($currentStatus != Cheque::STATUS_DRAFT) {
+				print dolGetButtonAction('', 'Mettre par defaut', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_DRAFT.'&token='.newToken(), '', $permissiontoadd);
+			}
 		}
 		$parameters = array();
 		$reshook = $hookmanager->executeHooks('addMoreActionsButtons', $parameters, $object, $action); // Note that $action and $object may have been modified by hook
@@ -629,23 +634,8 @@ if ($permissiontoadd) {
 				print dolGetButtonAction('', $langs->trans('SendMail'), 'email', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=presend&token='.newToken().'&mode=init#formmailbeforetitle');
 			}
 
-			// Back to draft
-			if ($object->status == $object::STATUS_VALIDATED) {
-				print dolGetButtonAction('', $langs->trans('SetToDraft'), 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=confirm_setdraft&confirm=yes&token='.newToken(), '', $permissiontoadd);
-			}
-
 			// Modify
 			print dolGetButtonAction('', $langs->trans('Modify'), 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=edit&token='.newToken(), '', $permissiontoadd);
-
-			// Validate
-			if ($object->status == $object::STATUS_DRAFT) {
-				if (empty($object->table_element_line) || (is_array($object->lines) && count($object->lines) > 0)) {
-					print dolGetButtonAction('', $langs->trans('Validate'), 'default', $_SERVER['PHP_SELF'].'?id='.$object->id.'&action=confirm_validate&confirm=yes&token='.newToken(), '', $permissiontoadd);
-				} else {
-					$langs->load("errors");
-					print dolGetButtonAction($langs->trans("ErrorAddAtLeastOneLineFirst"), $langs->trans("Validate"), 'default', '#', '', 0);
-				}
-			}
 
 			// Clone
 			if ($permissiontoadd) {

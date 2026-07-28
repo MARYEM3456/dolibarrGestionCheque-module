@@ -146,7 +146,7 @@ class Cheque extends CommonObject
 		"tms" => array("type" => "timestamp", "label" => "DateModification", "enabled" => "1", 'position' => 501, 'notnull' => 0, "visible" => "-2",),
 		"fk_user_creat" => array("type" => "integer:User:user/class/user.class.php", "label" => "UserAuthor", "picto" => "user", "enabled" => "1", 'position' => 510, 'notnull' => 1, "visible" => "-2", "csslist" => "tdoverflowmax150",),
 		"fk_user_modif" => array("type" => "integer:User:user/class/user.class.php", "label" => "UserModif", "picto" => "user", "enabled" => "1", 'position' => 511, 'notnull' => -1, "visible" => "-2", "csslist" => "tdoverflowmax150",),
-		"status" => array("type" => "integer", "label" => "Status", "enabled" => "1", 'position' => 2000, 'notnull' => 1, "visible" => "2", "index" => "1", "arrayofkeyval" => array("0" => "Brouillon", "1" => "En portefeuille", "2" => "Remis à l'encaissement", "3" => "Encaissé", "4" => "Rejeté", "5" => "Relancé", "6" => "Impayé", "10" => "Émis", "11" => "Débité", "12" => "Rejeté/Annulé"), "validate" => "1",),
+		"status" => array("type" => "integer", "label" => "Status", "enabled" => "1", 'position' => 2000, 'notnull' => 1, "visible" => "2", "index" => "1", "arrayofkeyval" => array("0" => "ChequeStatusDraft", "1" => "ChequeStatusPortefeuille", "2" => "ChequeStatusRemisEncaissement", "3" => "ChequeStatusEncaisse", "4" => "ChequeStatusRejete", "5" => "ChequeStatusRelance", "6" => "ChequeStatusImpaye", "10" => "ChequeStatusEmis", "11" => "ChequeStatusDebite", "12" => "ChequeStatusRejeteAnnule"), "searchmulti" => 1, "validate" => "1",),
 		"type" => array("type" => "integer", "label" => "type", "enabled" => "1", 'position' => 0, 'notnull' => 1, "visible" => "1", "arrayofkeyval" => array("0" => "Reçu", "1" => "Émis"),),
 		"numero_cheque" => array("type" => "varchar(128)", "label" => "numero_cheque", "enabled" => "1", 'position' => 0, 'notnull' => 1, "visible" => "1",),
 		"montant" => array("type" => "double(28,4)", "label" => "montant", "enabled" => "1", 'position' => 0, 'notnull' => 1, "visible" => "1",),
@@ -823,7 +823,10 @@ class Cheque extends CommonObject
 		$newStatus = (int) $newStatus;
 
 		// 1. Verification de la transition (cycle de vie)
-		if ($currentStatus == self::STATUS_DRAFT) {
+		if ($newStatus == self::STATUS_DRAFT) {
+			// Reinitialisation volontaire (bouton "Mettre par defaut") : autorisee depuis n'importe quel statut
+			// On ne fait rien ici, la transition est toujours permise vers Brouillon.
+		} elseif ($currentStatus == self::STATUS_DRAFT) {
 			// Depuis Brouillon, la cible autorisee depend du type de cheque : 0=Recu, 1=Emis
 			if ((int) $this->type == 0 && $newStatus != self::STATUS_PORTEFEUILLE) {
 				$this->error = "Transition non autorisee depuis Brouillon pour un cheque recu (seule 'Mettre en portefeuille' est possible)";
@@ -1103,25 +1106,62 @@ class Cheque extends CommonObject
 			'data-status' => (int) $status
 		)));
 
-
 		if (empty($this->labelStatus) || empty($this->labelStatusShort)) {
 			global $langs;
-			//$langs->load("gestioncheques@gestioncheques");
-			$this->labelStatus[self::STATUS_DRAFT] = $langs->transnoentitiesnoconv('Draft');
-			$this->labelStatus[self::STATUS_VALIDATED] = $langs->transnoentitiesnoconv('Enabled');
-			$this->labelStatus[self::STATUS_CANCELED] = $langs->transnoentitiesnoconv('Disabled');
-			$this->labelStatusShort[self::STATUS_DRAFT] = $langs->transnoentitiesnoconv('Draft');
-			$this->labelStatusShort[self::STATUS_VALIDATED] = $langs->transnoentitiesnoconv('Enabled');
-			$this->labelStatusShort[self::STATUS_CANCELED] = $langs->transnoentitiesnoconv('Disabled');
+			$langs->load("gestioncheques@gestioncheques");
+
+			// Hardcoded labels (used if the translation key below is missing from the .lang file)
+			$fallback = array(
+				self::STATUS_DRAFT              => 'Brouillon',
+				self::STATUS_PORTEFEUILLE       => 'En portefeuille',
+				self::STATUS_REMIS_ENCAISSEMENT => "Remis à l'encaissement",
+				self::STATUS_ENCAISSE           => 'Encaissé',
+				self::STATUS_REJETE             => 'Rejeté',
+				self::STATUS_RELANCE            => 'Relancé',
+				self::STATUS_IMPAYE             => 'Impayé',
+				self::STATUS_CANCELED           => 'Rejeté/Annulé',
+				self::STATUS_EMIS               => 'Émis',
+				self::STATUS_DEBITE             => 'Débité',
+				self::STATUS_REJETE_ANNULE      => 'Rejeté/Annulé',
+			);
+			$translationkeys = array(
+				self::STATUS_DRAFT              => 'ChequeStatusDraft',
+				self::STATUS_PORTEFEUILLE       => 'ChequeStatusPortefeuille',
+				self::STATUS_REMIS_ENCAISSEMENT => 'ChequeStatusRemisEncaissement',
+				self::STATUS_ENCAISSE           => 'ChequeStatusEncaisse',
+				self::STATUS_REJETE             => 'ChequeStatusRejete',
+				self::STATUS_RELANCE            => 'ChequeStatusRelance',
+				self::STATUS_IMPAYE             => 'ChequeStatusImpaye',
+				self::STATUS_CANCELED           => 'ChequeStatusRejeteAnnule',
+				self::STATUS_EMIS               => 'ChequeStatusEmis',
+				self::STATUS_DEBITE             => 'ChequeStatusDebite',
+				self::STATUS_REJETE_ANNULE      => 'ChequeStatusRejeteAnnule',
+			);
+			foreach ($translationkeys as $st => $key) {
+				$translated = $langs->transnoentitiesnoconv($key);
+				// If the key is not found in the .lang file, Dolibarr's trans() returns the key itself
+				$this->labelStatus[$st] = ($translated == $key) ? $fallback[$st] : $translated;
+			}
+			$this->labelStatusShort = $this->labelStatus;
 		}
 
-		$statusType = 'status'.$status;
-		//if ($status == self::STATUS_VALIDATED) $statusType = 'status1';
-		if ($status == self::STATUS_CANCELED) {
-			$statusType = 'status6';
-		}
+		// Map each custom status to one of Dolibarr's predefined status colors (status0 to status9)
+		$statusTypeMap = array(
+			self::STATUS_DRAFT              => 'status0', // grey
+			self::STATUS_PORTEFEUILLE       => 'status1', // blue
+			self::STATUS_REMIS_ENCAISSEMENT => 'status3', // orange / in progress
+			self::STATUS_ENCAISSE           => 'status4', // green / success
+			self::STATUS_REJETE             => 'status9', // red
+			self::STATUS_RELANCE            => 'status3', // orange / in progress
+			self::STATUS_IMPAYE             => 'status8', // red / warning
+			self::STATUS_CANCELED           => 'status6',
+			self::STATUS_EMIS               => 'status1', // blue
+			self::STATUS_DEBITE             => 'status4', // green / success
+			self::STATUS_REJETE_ANNULE      => 'status9', // red
+		);
+		$statusType = isset($statusTypeMap[$status]) ? $statusTypeMap[$status] : 'status0';
 
-		return dolGetStatus($this->labelStatus[$status], $this->labelStatusShort[$status], '', $statusType, $mode, '', $paramsBadge);
+		return dolGetStatus((empty($this->labelStatus[$status]) ? '' : $this->labelStatus[$status]), (empty($this->labelStatusShort[$status]) ? '' : $this->labelStatusShort[$status]), '', $statusType, $mode, '', $paramsBadge);
 	}
 
 	/**

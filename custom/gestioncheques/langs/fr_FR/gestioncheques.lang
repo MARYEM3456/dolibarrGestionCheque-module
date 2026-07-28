@@ -1,0 +1,15 @@
+# Translation file - fr_FR
+
+#
+# Cheque status labels
+#
+ChequeStatusDraft = Brouillon
+ChequeStatusPortefeuille = En portefeuille
+ChequeStatusRemisEncaissement = Remis à l'encaissement
+ChequeStatusEncaisse = Encaissé
+ChequeStatusRejete = Rejeté
+ChequeStatusRelance = Relancé
+ChequeStatusImpaye = Impayé
+ChequeStatusEmis = Émis
+ChequeStatusDebite = Débité
+ChequeStatusRejeteAnnule = Rejeté/Annulé
