@@ -92,6 +92,16 @@ class Cheque extends CommonObject
 	const STATUS_REJETE_ANNULE = 12;
 
 	/**
+	 * Reference de montant utilisee pour autoriser l'encaissement/le debit d'un cheque.
+	 * Le montant du cheque doit etre EGAL a ce montant (a 0.01 pres) pour passer a Encaisse/Debite.
+	 *   'remain' : reste a payer TTC de la/des facture(s) liee(s)   (defaut, recommande)
+	 *   'ttc'    : total TTC de la/des facture(s) liee(s)
+	 *   'ht'     : total HT  de la/des facture(s) liee(s)
+	 * Pour changer la regle, modifie simplement la valeur ci-dessous.
+	 */
+	const ENCAISSE_AMOUNT_MODE = 'remain';
+
+	/**
 	 *  'type' field format:
 	 *  	'integer', 'integer:ObjectClass:PathToClass[:AddCreateButtonOrNot[:Filter[:Sortfield]]]',
 	 *  	'select' (list of values are in 'options'. for integer list of values are in 'arrayofkeyval'),
@@ -147,15 +157,15 @@ class Cheque extends CommonObject
 		"fk_user_creat" => array("type" => "integer:User:user/class/user.class.php", "label" => "UserAuthor", "picto" => "user", "enabled" => "1", 'position' => 510, 'notnull' => 1, "visible" => "-2", "csslist" => "tdoverflowmax150",),
 		"fk_user_modif" => array("type" => "integer:User:user/class/user.class.php", "label" => "UserModif", "picto" => "user", "enabled" => "1", 'position' => 511, 'notnull' => -1, "visible" => "-2", "csslist" => "tdoverflowmax150",),
 		"status" => array("type" => "integer", "label" => "Status", "enabled" => "1", 'position' => 2000, 'notnull' => 1, "visible" => "2", "index" => "1", "arrayofkeyval" => array("0" => "ChequeStatusDraft", "1" => "ChequeStatusPortefeuille", "2" => "ChequeStatusRemisEncaissement", "3" => "ChequeStatusEncaisse", "4" => "ChequeStatusRejete", "5" => "ChequeStatusRelance", "6" => "ChequeStatusImpaye", "10" => "ChequeStatusEmis", "11" => "ChequeStatusDebite", "12" => "ChequeStatusRejeteAnnule"), "searchmulti" => 1, "validate" => "1",),
-		"type" => array("type" => "integer", "label" => "type", "enabled" => "1", 'position' => 0, 'notnull' => 1, "visible" => "1", "arrayofkeyval" => array("0" => "Reçu", "1" => "Émis"),),
+		"type" => array("type" => "integer", "label" => "ChequeType", "enabled" => "1", 'position' => 0, 'notnull' => 1, "visible" => "1", "arrayofkeyval" => array("0" => "ChequeTypeRecu", "1" => "ChequeTypeEmis"),),
 		"numero_cheque" => array("type" => "varchar(128)", "label" => "numero_cheque", "enabled" => "1", 'position' => 0, 'notnull' => 1, "visible" => "1",),
 		"montant" => array("type" => "double(28,4)", "label" => "montant", "enabled" => "1", 'position' => 0, 'notnull' => 1, "visible" => "1",),
 		"date_reception" => array("type" => "date", "label" => "date_reception", "enabled" => "1", 'position' => 0, 'notnull' => 0, "visible" => "1",),
 		"banque_emettrice" => array("type" => "varchar(128)", "label" => "banque_emettrice", "enabled" => "1", 'position' => 0, 'notnull' => 0, "visible" => "0",),
 		"date_emission" => array("type" => "date", "label" => "date_emission", "enabled" => "1", 'position' => 0, 'notnull' => 0, "visible" => "0",),
 		"date_echeance" => array("type" => "date", "label" => "date_echeance", "enabled" => "1", 'position' => 0, 'notnull' => 1, "visible" => "1",),
-		"fk_facture" => array("type" => "integer:facture:compta/facture/class/facture.class.php", "label" => "fk_facture", "enabled" => "1", 'position' => 0, 'notnull' => 0, "visible" => "0",),
-		"fk_facture_fourn" => array("type" => "integer:facturefournisseur:fourn/class/fournisseur.facture.class.php", "label" => "fk_facture_fourn", "enabled" => "1", 'position' => 0, 'notnull' => 0, "visible" => "0",),
+		"fk_facture" => array("type" => "integer:Facture:compta/facture/class/facture.class.php", "label" => "ChequeFactureClient", "enabled" => "1", 'position' => 60, 'notnull' => 0, "visible" => "0", "help" => "ChequeFactureClientHelp",),
+		"fk_facture_fourn" => array("type" => "integer:FactureFournisseur:fourn/class/fournisseur.facture.class.php", "label" => "ChequeFactureFournisseur", "enabled" => "1", 'position' => 61, 'notnull' => 0, "visible" => "0", "help" => "ChequeFactureFournisseurHelp",),
 		"fk_account" => array("type" => "integer:account:compta/bank/class/account.class.php", "label" => "fk_account", "enabled" => "1", 'position' => 0, 'notnull' => 0, "visible" => "1",),
 		"note_private" => array("type" => "text", "label" => "note_private", "enabled" => "1", 'position' => 0, 'notnull' => 0, "visible" => "0",),
 		"date_creation" => array("type" => "datetime", "label" => "date_creation", "enabled" => "1", 'position' => 0, 'notnull' => 1, "visible" => "0", "default" => "now",),
@@ -795,9 +805,253 @@ class Cheque extends CommonObject
 				$this->error = "Impossible d'encaisser/debiter avant la date d'echeance (".dol_print_date($this->date_echeance, 'day').")";
 				return false;
 			}
+
+			// Regle metier : on ne peut encaisser/debiter que si le montant du cheque
+			// est EXACTEMENT egal au montant de reference des factures liees (voir ENCAISSE_AMOUNT_MODE).
+			$invoices = $this->getLinkedInvoices();
+			if (empty($invoices['customer']) && empty($invoices['supplier'])) {
+				$this->error = "Aucune facture liee a ce cheque. Liez une facture avant l'encaissement/debit.";
+				return false;
+			}
+
+			// Controle de l'etat de chaque facture liee (brouillon / deja payee / mauvais tiers)
+			foreach (array_merge(array_values($invoices['customer']), array_values($invoices['supplier'])) as $fac) {
+				// Facture non validee (brouillon) : impossible d'enregistrer un paiement
+				if (isset($fac->statut) && (int) $fac->statut == 0) {
+					$this->error = "La facture liee ".$fac->ref." est en brouillon. Validez-la avant l'encaissement.";
+					return false;
+				}
+				// Facture deja reglee integralement
+				$remain = method_exists($fac, 'getRemainToPay') ? (float) $fac->getRemainToPay() : null;
+				if ($remain !== null && $remain <= 0) {
+					$this->error = "La facture liee ".$fac->ref." est deja reglee integralement.";
+					return false;
+				}
+				// La facture doit appartenir au tiers du cheque (si un tiers est renseigne)
+				if (!empty($this->fk_soc) && (int) $this->fk_soc > 0 && !empty($fac->socid) && (int) $fac->socid != (int) $this->fk_soc) {
+					$this->error = "La facture liee ".$fac->ref." n'appartient pas au tiers du cheque.";
+					return false;
+				}
+			}
+
+			$invoiceAmount = $this->getLinkedInvoiceAmount();
+			// Comparaison a 0.01 pres pour eviter les erreurs d'arrondi sur les doubles
+			if (abs((float) price2num($this->montant) - (float) price2num($invoiceAmount)) >= 0.01) {
+				$this->error = "Le montant du cheque (".price($this->montant).") doit etre egal au montant attendu des factures liees (".price($invoiceAmount).")";
+				return false;
+			}
 		}
 
 		return true;
+	}
+
+	/**
+	 * Retourne la liste des factures liees au cheque via le bloc de liaison natif ("Lie a",
+	 * table llx_element_element), avec repli sur les colonnes fk_facture / fk_facture_fourn.
+	 * Cle 'customer'   : factures client   (element 'facture')
+	 * Cle 'supplier'   : factures fournisseur (element 'invoice_supplier')
+	 *
+	 * @return	array	array('customer' => array(Facture...), 'supplier' => array(FactureFournisseur...))
+	 */
+	public function getLinkedInvoices()
+	{
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/fourn/class/fournisseur.facture.class.php';
+
+		$result = array('customer' => array(), 'supplier' => array());
+
+		// 1. Liens natifs (element_element)
+		$this->fetchObjectLinked();
+		if (!empty($this->linkedObjects['facture'])) {
+			foreach ($this->linkedObjects['facture'] as $fac) {
+				$result['customer'][$fac->id] = $fac;
+			}
+		}
+		if (!empty($this->linkedObjects['invoice_supplier'])) {
+			foreach ($this->linkedObjects['invoice_supplier'] as $fac) {
+				$result['supplier'][$fac->id] = $fac;
+			}
+		}
+
+		// 2. Repli sur les anciennes colonnes si aucun lien natif
+		if (empty($result['customer']) && !empty($this->fk_facture) && (int) $this->fk_facture > 0) {
+			$facture = new Facture($this->db);
+			if ($facture->fetch((int) $this->fk_facture) > 0) {
+				$result['customer'][$facture->id] = $facture;
+			}
+		}
+		if (empty($result['supplier']) && !empty($this->fk_facture_fourn) && (int) $this->fk_facture_fourn > 0) {
+			$facfourn = new FactureFournisseur($this->db);
+			if ($facfourn->fetch((int) $this->fk_facture_fourn) > 0) {
+				$result['supplier'][$facfourn->id] = $facfourn;
+			}
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Retourne le montant d'une facture selon le mode de reference configure (ENCAISSE_AMOUNT_MODE).
+	 *
+	 * @param	Facture|FactureFournisseur	$fac	Facture (client ou fournisseur)
+	 * @return	float								Montant HT, TTC ou reste a payer
+	 */
+	protected function getInvoiceReferenceAmount($fac)
+	{
+		switch (self::ENCAISSE_AMOUNT_MODE) {
+			case 'ht':
+				return (float) $fac->total_ht;
+			case 'ttc':
+				return (float) $fac->total_ttc;
+			case 'remain':
+			default:
+				// Reste a payer TTC (total TTC - paiements deja enregistres)
+				if (method_exists($fac, 'getRemainToPay')) {
+					$remain = $fac->getRemainToPay();
+					if ($remain !== '' && $remain !== null) {
+						return (float) $remain;
+					}
+				}
+				// Repli : total TTC - somme des paiements
+				$paid = 0;
+				if (method_exists($fac, 'getSommePaiement')) {
+					$paid = (float) $fac->getSommePaiement();
+				}
+				return (float) $fac->total_ttc - $paid;
+		}
+	}
+
+	/**
+	 * Retourne le montant attendu du cheque (somme des montants de reference des factures liees,
+	 * client + fournisseur), ou null si aucune facture n'est liee.
+	 *
+	 * @return	float|null	Montant attendu, ou null si aucune facture liee
+	 */
+	public function getLinkedInvoiceAmount()
+	{
+		$invoices = $this->getLinkedInvoices();
+		if (empty($invoices['customer']) && empty($invoices['supplier'])) {
+			return null;
+		}
+		$total = 0;
+		foreach ($invoices['customer'] as $fac) {
+			$total += $this->getInvoiceReferenceAmount($fac);
+		}
+		foreach ($invoices['supplier'] as $fac) {
+			$total += $this->getInvoiceReferenceAmount($fac);
+		}
+		return $total;
+	}
+
+	/**
+	 * Enregistre un vrai paiement Dolibarr sur la facture liee lors de l'encaissement/debit,
+	 * et cree l'ecriture bancaire correspondante sur le compte du cheque (fk_account).
+	 * Cheque recu (type=0)  -> paiement client   (Paiement)     sur la facture client
+	 * Cheque emis  (type=1) -> paiement fournisseur (PaiementFourn) sur la facture fournisseur
+	 *
+	 * A appeler APRES le passage au statut Encaisse/Debite (les regles metier ont deja
+	 * garanti que la facture existe et que les montants sont egaux).
+	 *
+	 * @param	User	$user	Utilisateur qui fait l'action
+	 * @return	int				>0 = id du paiement cree, 0 = rien a faire, <0 = erreur (motif dans $this->error)
+	 */
+	public function recordInvoicePayment($user)
+	{
+		global $conf, $langs;
+
+		$amount = (float) price2num($this->montant);
+		if ($amount <= 0) {
+			$this->error = "Montant du cheque invalide pour l'enregistrement du paiement";
+			return -1;
+		}
+		if (empty($this->fk_account) || (int) $this->fk_account <= 0) {
+			$this->error = "Compte bancaire manquant pour l'enregistrement du paiement";
+			return -1;
+		}
+
+		$invoices = $this->getLinkedInvoices();
+		if (empty($invoices['customer']) && empty($invoices['supplier'])) {
+			$this->error = "Aucune facture liee a ce cheque";
+			return -1;
+		}
+
+		$now = dol_now();
+		$datepaye = !empty($this->date_echeance) ? $this->date_echeance : $now;
+		$paymentTypeId = dol_getIdFromCode($this->db, 'CHQ', 'c_paiement', 'code', 'id');
+		$createdPayments = 0;
+
+		$this->db->begin();
+
+		// -------- Factures client : paiement client (Paiement) --------
+		if (!empty($invoices['customer'])) {
+			require_once DOL_DOCUMENT_ROOT.'/compta/paiement/class/paiement.class.php';
+
+			$amounts = array();
+			foreach ($invoices['customer'] as $fac) {
+				$amounts[$fac->id] = (float) price2num($fac->total_ttc);
+			}
+
+			$paiement = new Paiement($this->db);
+			$paiement->datepaye     = $datepaye;
+			$paiement->amounts      = $amounts;
+			$paiement->paiementid   = $paymentTypeId;
+			$paiement->paiementcode = 'CHQ';
+			$paiement->num_payment  = $this->numero_cheque;
+			$paiement->note_private = "Encaissement automatique du cheque ".$this->ref;
+
+			$paymentId = $paiement->create($user, 1);
+			if ($paymentId < 0) {
+				$this->error = $paiement->error ? $paiement->error : "Echec creation du paiement client";
+				$this->db->rollback();
+				return -1;
+			}
+			if (isModEnabled('banque')) {
+				$resbank = $paiement->addPaymentToBank($user, 'payment', '(CustomerInvoicePayment)', (int) $this->fk_account, '', '');
+				if ($resbank < 0) {
+					$this->error = $paiement->error ? $paiement->error : "Echec de l'ecriture bancaire";
+					$this->db->rollback();
+					return -1;
+				}
+			}
+			$createdPayments++;
+		}
+
+		// -------- Factures fournisseur : paiement fournisseur (PaiementFourn) --------
+		if (!empty($invoices['supplier'])) {
+			require_once DOL_DOCUMENT_ROOT.'/fourn/class/paiementfourn.class.php';
+
+			$amounts = array();
+			foreach ($invoices['supplier'] as $fac) {
+				$amounts[$fac->id] = (float) price2num($fac->total_ttc);
+			}
+
+			$paiementfourn = new PaiementFourn($this->db);
+			$paiementfourn->datepaye     = $datepaye;
+			$paiementfourn->amounts      = $amounts;
+			$paiementfourn->paiementid   = $paymentTypeId;
+			$paiementfourn->paiementcode = 'CHQ';
+			$paiementfourn->num_payment  = $this->numero_cheque;
+			$paiementfourn->note_private = "Decaissement automatique du cheque ".$this->ref;
+
+			$paymentId = $paiementfourn->create($user);
+			if ($paymentId < 0) {
+				$this->error = $paiementfourn->error ? $paiementfourn->error : "Echec creation du paiement fournisseur";
+				$this->db->rollback();
+				return -1;
+			}
+			if (isModEnabled('banque')) {
+				$resbank = $paiementfourn->addPaymentToBank($user, 'payment_supplier', '(SupplierInvoicePayment)', (int) $this->fk_account, '', '');
+				if ($resbank < 0) {
+					$this->error = $paiementfourn->error ? $paiementfourn->error : "Echec de l'ecriture bancaire";
+					$this->db->rollback();
+					return -1;
+				}
+			}
+			$createdPayments++;
+		}
+
+		$this->db->commit();
+		return $createdPayments;
 	}
 
 	/**

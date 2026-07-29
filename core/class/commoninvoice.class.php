@@ -868,9 +868,14 @@ abstract class CommonInvoice extends CommonObject
 				// $maxref can be '' (means not found) if there is no invoice yet, but also if there is no invoice for the new period when there is a reset at each period
 
 				// If invoice to delete is not the last one, we refuse
-				if ($maxref != '' && $maxref != $this->ref) {
-					return -2;
-				}
+				// PATCH: disabled on purpose to allow deleting any invoice
+				// regardless of its position in the numbering sequence.
+				// WARNING: deleting a non-last invoice leaves a gap in the
+				// numbering, which can be a legal/tax compliance issue in
+				// countries requiring continuous invoice numbering.
+				// if ($maxref != '' && $maxref != $this->ref) {
+				// 	return -2;
+				// }
 
 				// TODO If there is payment in bookkeeping, check the payment is not dispatched in accounting and return -2.
 				// ...
@@ -885,9 +890,13 @@ abstract class CommonInvoice extends CommonObject
 			}
 
 			// Test if there is at least one payment. If yes, we refuse.
-			if ($this->getSommePaiement() > 0) {
-				return -4;
-			}
+			// PATCH: disabled on purpose to allow deleting invoices whatever
+			// their payment status (paid or unpaid).
+			// WARNING: this allows deleting invoices that already have recorded
+			// payments, which breaks accounting/audit trail and bank reconciliation.
+			// if ($this->getSommePaiement() > 0) {
+			// 	return -4;
+			// }
 
 			$parameters = array();
 			$reshook = $hookmanager->executeHooks('isErasable', $parameters, $this, $action);

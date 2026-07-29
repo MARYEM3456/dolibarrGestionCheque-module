@@ -235,8 +235,19 @@ if (empty($reshook)) {
 		$result = $object->changeStatus($user, $newstatus);
 
 		if ($result > 0) {
-			$newLabel = isset($object->fields['status']['arrayofkeyval'][$newstatus]) ? $object->fields['status']['arrayofkeyval'][$newstatus] : $newstatus;
+			$newLabel = isset($object->fields['status']['arrayofkeyval'][$newstatus]) ? $langs->trans($object->fields['status']['arrayofkeyval'][$newstatus]) : $newstatus;
 			setEventMessages("Le cheque ".$oldRef." est passe au statut : ".$newLabel, null, 'mesgs');
+
+			// Encaissement (cheque recu) ou debit (cheque emis) : on enregistre un vrai paiement Dolibarr
+			// sur la facture liee + l'ecriture bancaire sur le compte du cheque.
+			if ($newstatus == Cheque::STATUS_ENCAISSE || $newstatus == Cheque::STATUS_DEBITE) {
+				$respay = $object->recordInvoicePayment($user);
+				if ($respay > 0) {
+					setEventMessages("Paiement enregistre sur la facture liee et sur le compte bancaire.", null, 'mesgs');
+				} else {
+					setEventMessages("Statut change mais le paiement n'a pas pu etre enregistre : ".$object->error, null, 'warnings');
+				}
+			}
 		} else {
 			setEventMessages("Action impossible sur le cheque ".$oldRef." : ".$object->error, null, 'errors');
 		}
@@ -582,6 +593,70 @@ if ($object->id > 0 && (empty($action) || ($action != 'edit' && $action != 'crea
 	}
 
 
+	// Encadre recapitulatif : factures liees et controle du montant (HT / TTC / Reste a payer)
+	// $encaisseAllowed est reutilise plus bas pour (des)activer le bouton Encaisser/Debiter.
+	$encaisseAllowed = false;
+	if ($object->id > 0) {
+		$linkedInvoices = $object->getLinkedInvoices();
+		$hasInvoices = (!empty($linkedInvoices['customer']) || !empty($linkedInvoices['supplier']));
+		if ($hasInvoices) {
+			$mode = Cheque::ENCAISSE_AMOUNT_MODE;
+			$modeLabel = ($mode == 'ht' ? $langs->trans("AmountHT") : ($mode == 'ttc' ? $langs->trans("AmountTTC") : $langs->trans("RemainderToPay")));
+			$totalHT = 0;
+			$totalTTC = 0;
+			$totalRemain = 0;
+			print '<div class="div-table-responsive-no-min"><br>';
+			print '<table class="noborder centpercent">';
+			print '<tr class="liste_titre">';
+			print '<th>'.$langs->trans("LinkedInvoices").'</th>';
+			print '<th class="right">'.$langs->trans("AmountHT").'</th>';
+			print '<th class="right">'.$langs->trans("AmountTTC").'</th>';
+			print '<th class="right">'.$langs->trans("RemainderToPay").'</th>';
+			print '</tr>';
+			foreach (array('customer', 'supplier') as $cat) {
+				foreach ($linkedInvoices[$cat] as $fac) {
+					$remain = method_exists($fac, 'getRemainToPay') ? (float) $fac->getRemainToPay() : (float) $fac->total_ttc;
+					print '<tr class="oddeven">';
+					print '<td>'.$fac->getNomUrl(1).'</td>';
+					print '<td class="right">'.price($fac->total_ht).'</td>';
+					print '<td class="right">'.price($fac->total_ttc).'</td>';
+					print '<td class="right">'.price($remain).'</td>';
+					print '</tr>';
+					$totalHT += (float) $fac->total_ht;
+					$totalTTC += (float) $fac->total_ttc;
+					$totalRemain += $remain;
+				}
+			}
+			$expected = $object->getLinkedInvoiceAmount();
+			$chequeMontant = (float) price2num($object->montant);
+			$match = ($expected !== null && abs($chequeMontant - (float) $expected) < 0.01);
+			$encaisseAllowed = $match;
+
+			print '<tr class="liste_total">';
+			print '<td>'.$langs->trans("TotalToCash").' ('.$modeLabel.')</td>';
+			print '<td class="right">'.price($totalHT).'</td>';
+			print '<td class="right">'.price($totalTTC).'</td>';
+			print '<td class="right">'.price($totalRemain).'</td>';
+			print '</tr>';
+			print '<tr class="liste_total">';
+			print '<td>'.$langs->trans("ChequeAmount").'</td>';
+			print '<td colspan="2"></td>';
+			print '<td class="right"><strong>'.price($chequeMontant).'</strong></td>';
+			print '</tr>';
+			print '<tr>';
+			print '<td colspan="4" class="center">';
+			if ($match) {
+				print '<span class="badge badge-status4 badge-status">'.img_picto('', 'tick', 'class="paddingright"').$langs->trans("AmountsMatchCanCash").'</span>';
+			} else {
+				print '<span class="badge badge-status8 badge-status">'.img_warning().' '.$langs->trans("AmountsDifferCannotCash").' ('.$langs->trans("Expected").' : '.price($expected).')</span>';
+			}
+			print '</td></tr>';
+			print '</table>';
+			print '</div>';
+		}
+	}
+
+
 	// Buttons for actions
 
 	if ($action != 'presend' && $action != 'editline') {
@@ -598,7 +673,7 @@ if ($permissiontoadd) {
 					print dolGetButtonAction('', "Remettre a l'encaissement", 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REMIS_ENCAISSEMENT.'&token='.newToken(), '', $permissiontoadd);
 				}
 				if ($currentStatus == Cheque::STATUS_REMIS_ENCAISSEMENT) {
-					print dolGetButtonAction('', 'Encaisser', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_ENCAISSE.'&token='.newToken(), '', $permissiontoadd);
+					print dolGetButtonAction($encaisseAllowed ? '' : $langs->trans("AmountsDifferCannotCash"), 'Encaisser', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_ENCAISSE.'&token='.newToken(), '', ($permissiontoadd && $encaisseAllowed));
 					print dolGetButtonAction('', 'Rejeter', 'delete', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REJETE.'&token='.newToken(), '', $permissiontoadd);
 				}
 				if ($currentStatus == Cheque::STATUS_REJETE) {
@@ -612,7 +687,7 @@ if ($permissiontoadd) {
 					print dolGetButtonAction('', 'Emettre', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_EMIS.'&token='.newToken(), '', $permissiontoadd);
 				}
 				if ($currentStatus == Cheque::STATUS_EMIS) {
-					print dolGetButtonAction('', 'Debiter', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_DEBITE.'&token='.newToken(), '', $permissiontoadd);
+					print dolGetButtonAction($encaisseAllowed ? '' : $langs->trans("AmountsDifferCannotCash"), 'Debiter', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_DEBITE.'&token='.newToken(), '', ($permissiontoadd && $encaisseAllowed));
 					print dolGetButtonAction('', 'Rejeter / Annuler', 'delete', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REJETE_ANNULE.'&token='.newToken(), '', $permissiontoadd);
 				}
 			}
