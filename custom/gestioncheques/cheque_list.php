@@ -1,6 +1,6 @@
 <?php
 /* Copyright (C) 2007-2017  Laurent Destailleur     <eldy@users.sourceforge.net>
- * Copyright (C) 2024       Frédéric France         <frederic.france@free.fr>
+ * Copyright (C) 2024       Fr d ric France         <frederic.france@free.fr>
  * Copyright (C) 2026		SuperAdmin
  *
  * This program is free software; you can redistribute it and/or modify
@@ -208,18 +208,11 @@ $sql .= $hookmanager->resPrint;
 $object->fields = dol_sort_array($object->fields, 'position');
 $arrayfields = dol_sort_array($arrayfields, 'position');
 
-// There is several ways to check permission.
-// Set $enablepermissioncheck to 1 to enable a minimum low level of checks
-$enablepermissioncheck = getDolGlobalInt('GESTIONCHEQUES_ENABLE_PERMISSION_CHECK');
-if ($enablepermissioncheck) {
-	$permissiontoread = $user->hasRight('gestioncheques', 'cheque', 'read');
-	$permissiontoadd = $user->hasRight('gestioncheques', 'cheque', 'write');
-	$permissiontodelete = $user->hasRight('gestioncheques', 'cheque', 'delete');
-} else {
-	$permissiontoread = 1;
-	$permissiontoadd = 1;
-	$permissiontodelete = 1;
-}
+// Permissions are always checked against what is set for this user in
+// Home > Users & Groups > [user] > Permissions tab (module GestionCheques)
+$permissiontoread = $user->hasRight('gestioncheques', 'cheque', 'read');
+$permissiontoadd = $user->hasRight('gestioncheques', 'cheque', 'write');
+$permissiontodelete = $user->hasRight('gestioncheques', 'cheque', 'delete');
 
 // Security check (enable the most restrictive one)
 if ($user->socid > 0) {
@@ -300,7 +293,7 @@ $form = new Form($db);
 $now = dol_now();
 
 $title = $langs->trans("Cheques");
-//$help_url = "EN:Module_Cheque|FR:Module_Cheque_FR|ES:Módulo_Cheque";
+//$help_url = "EN:Module_Cheque|FR:Module_Cheque_FR|ES:M dulo_Cheque";
 $help_url = '';
 $morejs = array();
 $morecss = array();
@@ -345,13 +338,36 @@ if (!empty($object->ismultientitymanaged) && (int) $object->ismultientitymanaged
 }
 foreach ($search as $key => $val) {
 	if (array_key_exists($key, $object->fields)) {
-		if ($key == 'status' && $search[$key] == -1) {
+		if ($key == 'status' && !is_array($search[$key]) && $search[$key] == -1) {
 			continue;
 		}
 		$field_spec = $object->fields[$key];
 		if ($field_spec === null) {
 			continue;
 		}
+
+		// Special case: 'status' is a fixed-value integer field (arrayofkeyval).
+		// We force a strict equality (or IN for a multi-select) instead of the generic
+		// natural_search() to avoid any partial/LIKE-style match (e.g. selecting "1"
+		// also matching "10", "11", "12").
+		if ($key == 'status') {
+			if (is_array($search[$key])) {
+				// Multi-select: keep only real status values (drop the empty/"-1" option)
+				$statuslist = array();
+				foreach ($search[$key] as $sval) {
+					if ($sval !== '' && $sval !== null && (string) $sval !== '-1') {
+						$statuslist[] = (int) $sval;
+					}
+				}
+				if (!empty($statuslist)) {
+					$sql .= " AND t.status IN (".$db->sanitize(implode(',', $statuslist)).")";
+				}
+			} elseif ($search[$key] !== '' && $search[$key] !== null && (string) $search[$key] !== '-1') {
+				$sql .= " AND t.status = ".((int) $search[$key]);
+			}
+			continue;
+		}
+
 		$mode_search = (($object->isInt($field_spec) || $object->isFloat($field_spec)) ? 1 : 0);
 		if ((strpos($field_spec['type'], 'integer:') === 0) || (strpos($field_spec['type'], 'sellist:') === 0) || !empty($field_spec['arrayofkeyval'])) {
 			if ($search[$key] == '-1' || ($search[$key] === '0' && (empty($field_spec['arrayofkeyval']) || !array_key_exists('0', $field_spec['arrayofkeyval'])))) {
@@ -367,11 +383,11 @@ foreach ($search as $key => $val) {
 		}
 		if (empty($field_spec['searchmulti'])) {
 			if (!is_array($search[$key]) && $search[$key] != '') {
-				$sql .= natural_search("t.".$db->escape($key), $search[$key], (($key == 'status') ? 2 : $mode_search));
+				$sql .= natural_search("t.".$db->escape($key), $search[$key], $mode_search);
 			}
 		} else {
 			if (is_array($search[$key]) && !empty($search[$key])) {
-				$sql .= natural_search("t.".$db->escape($key), implode(',', $search[$key]), (($key == 'status') ? 2 : $mode_search));
+				$sql .= natural_search("t.".$db->escape($key), implode(',', $search[$key]), $mode_search);
 			}
 		}
 	} else {
@@ -824,7 +840,8 @@ while ($i < $imaxinloop) {
 	} else {
 		// Show line of result
 		$j = 0;
-		print '<tr data-rowid="'.$object->id.'" class="oddeven row-with-select">';
+		$urlcard = dol_buildpath('/gestioncheques/cheque_card.php', 1).'?id='.$object->id;
+		print '<tr data-rowid="'.$object->id.'" class="oddeven row-with-select" style="cursor:pointer;" onclick="if(!$(event.target).closest(\'a, button, input, label\').length){ window.location=\''.dol_escape_js($urlcard).'\'; }">';
 
 		// Action column
 		if ($conf->main_checkbox_left_column) {
@@ -834,8 +851,9 @@ while ($i < $imaxinloop) {
 				if (in_array($object->id, $arrayofselected)) {
 					$selected = 1;
 				}
-				print '<input id="cb'.$object->id.'" class="flat checkforselect" type="checkbox" name="toselect[]" value="'.$object->id.'"'.($selected ? ' checked="checked"' : '').'>';
+				print '<input id="cb'.$object->id.'" class="flat checkforselect" type="checkbox" name="toselect[]" value="'.$object->id.'"'.($selected ? ' checked="checked"' : '').'> ';
 			}
+			print '<a class="reposition" href="'.$urlcard.'" title="'.dol_escape_htmltag($langs->trans("View")).'">'.img_view($langs->trans("View")).'</a>';
 			print '</td>';
 			if (!$i) {
 				$totalarray['nbfield']++;
@@ -871,6 +889,8 @@ while ($i < $imaxinloop) {
 					print $object->getLibStatut(5);
 				} elseif ($key == 'rowid') {
 					print $object->showOutputField($val, $key, (string) $object->id, '');
+				} elseif ($key == 'ref') {
+					print $object->getNomUrl(1);
 				} else {
 					if ($val['type'] == 'html') {
 						print '<div class="small lineheightsmall twolinesmax-normallineheight">';
@@ -912,12 +932,13 @@ while ($i < $imaxinloop) {
 		// Action column
 		if (empty($conf->main_checkbox_left_column)) {
 			print '<td class="nowrap center">';
+			print '<a class="reposition" href="'.$urlcard.'" title="'.dol_escape_htmltag($langs->trans("View")).'">'.img_view($langs->trans("View")).'</a>';
 			if ($massactionbutton || $massaction) { // If we are in select mode (massactionbutton defined) or if we have already selected and sent an action ($massaction) defined
 				$selected = 0;
 				if (in_array($object->id, $arrayofselected)) {
 					$selected = 1;
 				}
-				print '<input id="cb'.$object->id.'" class="flat checkforselect" type="checkbox" name="toselect[]" value="'.$object->id.'"'.($selected ? ' checked="checked"' : '').'>';
+				print ' <input id="cb'.$object->id.'" class="flat checkforselect" type="checkbox" name="toselect[]" value="'.$object->id.'"'.($selected ? ' checked="checked"' : '').'>';
 			}
 			print '</td>';
 			if (!$i) {

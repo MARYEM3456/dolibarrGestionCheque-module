@@ -2,7 +2,7 @@
 error_reporting(E_ALL);
 ini_set('desplay_errors', 1);
 /* Copyright (C) 2017       Laurent Destailleur     <eldy@users.sourceforge.net>
- * Copyright (C) 2024-2025  Frédéric France         <frederic.france@free.fr>
+ * Copyright (C) 2024-2025  Fr d ric France         <frederic.france@free.fr>
  * Copyright (C) 2026		SuperAdmin
  *
  * This program is free software; you can redistribute it and/or modify
@@ -146,22 +146,16 @@ if (empty($action) && empty($id) && empty($ref)) {
 // Load object
 include DOL_DOCUMENT_ROOT.'/core/actions_fetchobject.inc.php'; // Must be 'include', not 'include_once'.
 
-// There is several ways to check permission.
-// Set $enablepermissioncheck to 1 to enable a minimum low level of checks
-$enablepermissioncheck = getDolGlobalInt('GESTIONCHEQUES_ENABLE_PERMISSION_CHECK');
-if ($enablepermissioncheck) {
-	$permissiontoread = $user->hasRight('gestioncheques', 'cheque', 'read');
-	$permissiontoadd = $user->hasRight('gestioncheques', 'cheque', 'write'); // Used by the include of actions_addupdatedelete.inc.php and actions_lineupdown.inc.php
-	$permissiontodelete = $user->hasRight('gestioncheques', 'cheque', 'delete') || ($permissiontoadd && isset($object->status) && $object->status == $object::STATUS_DRAFT);
-	$permissionnote = $user->hasRight('gestioncheques', 'cheque', 'write'); // Used by the include of actions_setnotes.inc.php
-	$permissiondellink = $user->hasRight('gestioncheques', 'cheque', 'write'); // Used by the include of actions_dellink.inc.php
-} else {
-	$permissiontoread = 1;
-	$permissiontoadd = 1; // Used by the include of actions_addupdatedelete.inc.php and actions_lineupdown.inc.php
-	$permissiontodelete = 1;
-	$permissionnote = 1;
-	$permissiondellink = 1;
-}
+// Permissions are always checked against what is set for this user in
+// Home > Users & Groups > [user] > Permissions tab (module GestionCheques)
+$permissiontoread = $user->hasRight('gestioncheques', 'cheque', 'read');
+$permissiontoadd = $user->hasRight('gestioncheques', 'cheque', 'write'); // Commercial : creation/modif brouillon. Used by actions_addupdatedelete.inc.php
+$permissionportfolio = $user->hasRight('gestioncheques', 'cheque', 'portfolio'); // Mettre en portefeuille / emettre
+$permissioncash = $user->hasRight('gestioncheques', 'cheque', 'cash'); // Tresorier : remise + encaissement/debit
+$permissionreject = $user->hasRight('gestioncheques', 'cheque', 'reject'); // Tresorier : rejet/relance/impaye/annulation
+$permissiontodelete = $user->hasRight('gestioncheques', 'cheque', 'delete') || ($permissiontoadd && isset($object->status) && $object->status == $object::STATUS_DRAFT);
+$permissionnote = $user->hasRight('gestioncheques', 'cheque', 'write'); // Used by the include of actions_setnotes.inc.php
+$permissiondellink = $user->hasRight('gestioncheques', 'cheque', 'write'); // Used by the include of actions_dellink.inc.php
 
 $upload_dir = $conf->gestioncheques->multidir_output[isset($object->entity) ? $object->entity : 1].'/cheque';
 
@@ -205,9 +199,27 @@ if (empty($reshook)) {
 
 	$triggermodname = $object->TRIGGER_PREFIX.'_MODIFY'; // Name of trigger action code to execute when we modify record. Used in actions_addupdatedelete.inc.php
 
+	// Determine la permission requise selon le statut cible :
+	// - retour brouillon                                  = 'write'     (commercial)
+	// - portefeuille / emis                               = 'portfolio' (commercial)
+	// - remise a l'encaissement / encaisse / debite       = 'cash'      (tresorier)
+	// - rejete / relance / impaye / rejete-annule         = 'reject'    (tresorier)
+	$newstatusReq = GETPOSTINT('newstatus');
+	if ($newstatusReq == Cheque::STATUS_DRAFT) {
+		$permforstatuschange = $permissiontoadd;
+	} elseif (in_array($newstatusReq, array(Cheque::STATUS_PORTEFEUILLE, Cheque::STATUS_EMIS))) {
+		$permforstatuschange = $permissionportfolio;
+	} elseif (in_array($newstatusReq, array(Cheque::STATUS_REMIS_ENCAISSEMENT, Cheque::STATUS_ENCAISSE, Cheque::STATUS_DEBITE))) {
+		$permforstatuschange = $permissioncash;
+	} elseif (in_array($newstatusReq, array(Cheque::STATUS_REJETE, Cheque::STATUS_RELANCE, Cheque::STATUS_IMPAYE, Cheque::STATUS_REJETE_ANNULE))) {
+		$permforstatuschange = $permissionreject;
+	} else {
+		$permforstatuschange = $permissiontoadd;
+	}
+
 	// Actions cancel, add, update, update_extras, confirm_validate, confirm_delete, confirm_deleteline, confirm_clone, confirm_close, confirm_setdraft, confirm_reopen
 	// Etape 1 : demande de confirmation
-	if ($action == 'changestatus' && $permissiontoadd) {
+	if ($action == 'changestatus' && $permforstatuschange) {
 		$newstatus = GETPOSTINT('newstatus');
 
 		$labelStatus = array(
@@ -229,7 +241,7 @@ if (empty($reshook)) {
 	}
 
 	// Etape 2 : execution reelle, apres confirmation
-	if ($action == 'confirm_changestatus' && GETPOST('confirm', 'alpha') == 'yes' && $permissiontoadd) {
+	if ($action == 'confirm_changestatus' && GETPOST('confirm', 'alpha') == 'yes' && $permforstatuschange) {
 		$newstatus = GETPOSTINT('newstatus');
 		$oldRef = $object->ref;
 		$result = $object->changeStatus($user, $newstatus);
@@ -661,38 +673,41 @@ if ($object->id > 0 && (empty($action) || ($action != 'edit' && $action != 'crea
 
 	if ($action != 'presend' && $action != 'editline') {
 		print '<div class="tabsAction">'."\n";
-if ($permissiontoadd) {
+if ($permissiontoadd || $permissionportfolio || $permissioncash || $permissionreject) {
 			$currentStatus = (int) $object->status;
 			$type = (int) $object->type;
 
 			if ($type == 0) {
 				if ($currentStatus == Cheque::STATUS_DRAFT) {
-					print dolGetButtonAction('', 'Mettre en portefeuille', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_PORTEFEUILLE.'&token='.newToken(), '', $permissiontoadd);
+					// Commercial (portfolio) : soumet le cheque en portefeuille
+					print dolGetButtonAction('', 'Mettre en portefeuille', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_PORTEFEUILLE.'&token='.newToken(), '', $permissionportfolio);
 				}
 				if ($currentStatus == Cheque::STATUS_PORTEFEUILLE) {
-					print dolGetButtonAction('', "Remettre a l'encaissement", 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REMIS_ENCAISSEMENT.'&token='.newToken(), '', $permissiontoadd);
+					// Tresorier (cash) : remise a l'encaissement
+					print dolGetButtonAction('', "Remettre a l'encaissement", 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REMIS_ENCAISSEMENT.'&token='.newToken(), '', $permissioncash);
 				}
 				if ($currentStatus == Cheque::STATUS_REMIS_ENCAISSEMENT) {
-					print dolGetButtonAction($encaisseAllowed ? '' : $langs->trans("AmountsDifferCannotCash"), 'Encaisser', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_ENCAISSE.'&token='.newToken(), '', ($permissiontoadd && $encaisseAllowed));
-					print dolGetButtonAction('', 'Rejeter', 'delete', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REJETE.'&token='.newToken(), '', $permissiontoadd);
+					print dolGetButtonAction($encaisseAllowed ? '' : $langs->trans("AmountsDifferCannotCash"), 'Encaisser', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_ENCAISSE.'&token='.newToken(), '', ($permissioncash && $encaisseAllowed));
+					print dolGetButtonAction('', 'Rejeter', 'delete', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REJETE.'&token='.newToken(), '', $permissionreject);
 				}
 				if ($currentStatus == Cheque::STATUS_REJETE) {
-					print dolGetButtonAction('', 'Relancer', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_RELANCE.'&token='.newToken(), '', $permissiontoadd);
-					print dolGetButtonAction('', 'Marquer impaye', 'delete', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_IMPAYE.'&token='.newToken(), '', $permissiontoadd);
+					print dolGetButtonAction('', 'Relancer', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_RELANCE.'&token='.newToken(), '', $permissionreject);
+					print dolGetButtonAction('', 'Marquer impaye', 'delete', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_IMPAYE.'&token='.newToken(), '', $permissionreject);
 				}
 			}
 
 			if ($type == 1) {
 				if ($currentStatus == Cheque::STATUS_DRAFT) {
-					print dolGetButtonAction('', 'Emettre', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_EMIS.'&token='.newToken(), '', $permissiontoadd);
+					// Commercial (portfolio) : emet le cheque
+					print dolGetButtonAction('', 'Emettre', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_EMIS.'&token='.newToken(), '', $permissionportfolio);
 				}
 				if ($currentStatus == Cheque::STATUS_EMIS) {
-					print dolGetButtonAction($encaisseAllowed ? '' : $langs->trans("AmountsDifferCannotCash"), 'Debiter', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_DEBITE.'&token='.newToken(), '', ($permissiontoadd && $encaisseAllowed));
-					print dolGetButtonAction('', 'Rejeter / Annuler', 'delete', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REJETE_ANNULE.'&token='.newToken(), '', $permissiontoadd);
+					print dolGetButtonAction($encaisseAllowed ? '' : $langs->trans("AmountsDifferCannotCash"), 'Debiter', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_DEBITE.'&token='.newToken(), '', ($permissioncash && $encaisseAllowed));
+					print dolGetButtonAction('', 'Rejeter / Annuler', 'delete', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_REJETE_ANNULE.'&token='.newToken(), '', $permissionreject);
 				}
 			}
 
-			// Mettre par defaut : remet le cheque au statut Brouillon quel que soit son statut actuel
+			// Mettre par defaut : remet le cheque au statut Brouillon (reserve au commercial / write)
 			if ($currentStatus != Cheque::STATUS_DRAFT) {
 				print dolGetButtonAction('', 'Mettre par defaut', 'default', $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=changestatus&newstatus='.Cheque::STATUS_DRAFT.'&token='.newToken(), '', $permissiontoadd);
 			}

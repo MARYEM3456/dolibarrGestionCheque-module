@@ -1,7 +1,7 @@
 <?php
 /* Copyright (C) 2004-2018	Laurent Destailleur			<eldy@users.sourceforge.net>
  * Copyright (C) 2018-2019	Nicolas ZABOURI				<info@inovea-conseil.com>
- * Copyright (C) 2019-2024	Frédéric France				<frederic.france@free.fr>
+ * Copyright (C) 2019-2024	FrÃ©dÃ©ric France				<frederic.france@free.fr>
  * Copyright (C) 2026		SuperAdmin
  *
  * This program is free software; you can redistribute it and/or modify
@@ -178,7 +178,7 @@ class modGestionCheques extends DolibarrModules
 		// Some keys to add into the overwriting translation tables
 		/*$this->overwrite_translation = array(
 			'en_US:ParentCompany'=>'Parent company or reseller',
-			'fr_FR:ParentCompany'=>'Maison mère ou revendeur'
+			'fr_FR:ParentCompany'=>'Maison mÃ¨re ou revendeur'
 		)*/
 
 		if (!isModEnabled("gestioncheques")) {
@@ -295,24 +295,12 @@ class modGestionCheques extends DolibarrModules
 		$r = 0;
 		// Add here entries to declare new permissions
 		/* BEGIN MODULEBUILDER PERMISSIONS */
-		/*
-		$o = 1;
-		$this->rights[$r][0] = $this->numero . sprintf("%02d", ($o * 10) + 1); // Permission id (must not be already used)
-		$this->rights[$r][1] = 'Read objects of GestionCheques'; // Permission label
+		$this->rights[$r][0] = $this->numero . sprintf('%02d', (0 * 10) + 0 + 1);
+		$this->rights[$r][1] = 'Read Cheque object of GestionCheques';
 		$this->rights[$r][4] = 'cheque';
-		$this->rights[$r][5] = 'read'; // In php code, permission will be checked by test if ($user->hasRight('gestioncheques', 'cheque', 'read'))
+		$this->rights[$r][5] = 'read';
 		$r++;
-		$this->rights[$r][0] = $this->numero . sprintf("%02d", ($o * 10) + 2); // Permission id (must not be already used)
-		$this->rights[$r][1] = 'Create/Update objects of GestionCheques'; // Permission label
-		$this->rights[$r][4] = 'cheque';
-		$this->rights[$r][5] = 'write'; // In php code, permission will be checked by test if ($user->hasRight('gestioncheques', 'cheque', 'write'))
-		$r++;
-		$this->rights[$r][0] = $this->numero . sprintf("%02d", ($o * 10) + 3); // Permission id (must not be already used)
-		$this->rights[$r][1] = 'Delete objects of GestionCheques'; // Permission label
-		$this->rights[$r][4] = 'cheque';
-		$this->rights[$r][5] = 'delete'; // In php code, permission will be checked by test if ($user->hasRight('gestioncheques', 'cheque', 'delete'))
-		$r++;
-		*/
+
 		/* END MODULEBUILDER PERMISSIONS */
 
 
